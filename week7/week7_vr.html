@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Тиждень 7</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { overflow:hidden; background:#000; }
+  canvas { display:block; }
+  #hud {
+    position:fixed; top:14px; left:14px;
+    font:13px/1.6 monospace; color:#fff;
+    background:rgba(0,0,0,0.5); padding:8px 14px;
+    border-radius:8px; pointer-events:none;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.151.3/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.151.3/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">відскоки: 0</div>
+<script type="module">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111122);
+scene.fog = new THREE.Fog(0x111122, 60, 130);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 300);
+
+scene.add(new THREE.AmbientLight(0x445566, 1.2));
+const sun = new THREE.DirectionalLight(0xffeedd, 2.0);
+sun.position.set(10, 25, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left=-60; sun.shadow.camera.right=60;
+sun.shadow.camera.top=30;   sun.shadow.camera.bottom=-30;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x4466aa, 0.4);
+fill.position.set(-8, 8, -6);
+scene.add(fill);
+
+const ANGLE = 22 * Math.PI / 180;
+const cosA = Math.cos(ANGLE), sinA = Math.sin(ANGLE);
+const planeN = new THREE.Vector3(sinA, cosA, 0);
+const planeC = 0;
+
+function surfaceY(x) { return (planeC - planeN.x * x) / planeN.y; }
+function signedDist(p) { return planeN.dot(p) - planeC; }
+
+const COLS = 61, ROWS = 11;
+const X0 = -20, X1 = 60, Z0 = -5, Z1 = 5;
+
+(function() {
+  const verts=[], uvs=[], idx=[];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const x=X0+(X1-X0)*c/(COLS-1), z=Z0+(Z1-Z0)*r/(ROWS-1);
+    verts.push(x, surfaceY(x), z);
+    uvs.push(c/(COLS-1), r/(ROWS-1));
+  }
+  for (let r=0; r<ROWS-1; r++) for (let c=0; c<COLS-1; c++) {
+    const a=r*COLS+c, b=a+1, d=a+COLS, e=d+1;
+    idx.push(a,d,b, b,d,e);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs,2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0x2d4a70, roughness:0.85, metalness:0.05}));
+  m.receiveShadow = true;
+  scene.add(m);
+})();
+
+(function() {
+  const pts=[];
+  for (let r=0; r<ROWS; r++) {
+    const z=Z0+(Z1-Z0)*r/(ROWS-1);
+    for (let c=0; c<COLS-1; c++) {
+      const x0=X0+(X1-X0)*c/(COLS-1), x1=X0+(X1-X0)*(c+1)/(COLS-1);
+      pts.push(x0,surfaceY(x0)+0.015,z, x1,surfaceY(x1)+0.015,z);
+    }
+  }
+  for (let c=0; c<COLS; c++) {
+    const x=X0+(X1-X0)*c/(COLS-1), y=surfaceY(x)+0.015;
+    for (let r=0; r<ROWS-1; r++) {
+      const z0=Z0+(Z1-Z0)*r/(ROWS-1), z1=Z0+(Z1-Z0)*(r+1)/(ROWS-1);
+      pts.push(x,y,z0, x,y,z1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+  scene.add(new THREE.LineSegments(geo,
+    new THREE.LineBasicMaterial({color:0x1a3a5a, transparent:true, opacity:0.8})));
+})();
+
+const R = 0.5;
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(R, 32, 24),
+  new THREE.MeshStandardMaterial({color:0xff3322, roughness:0.4, metalness:0.05})
+);
+ball.castShadow = true;
+scene.add(ball);
+
+const STATE_BOUNCE = 0, STATE_ARC = 1;
+const GRAV = new THREE.Vector3(0, -9.8, 0);
+const RESTITUTION = 0.75;
+const vel = new THREE.Vector3();
+const tmp = new THREE.Vector3();
+let state = STATE_BOUNCE;
+let bounces = 0;
+let arcT = 0;
+const ARC_DUR = 2.8;
+const arcStart = new THREE.Vector3();
+const arcEnd   = new THREE.Vector3();
+const arcPeak  = new THREE.Vector3();
+const START_X  = -16;
+
+function resetBall() {
+  ball.position.set(START_X, surfaceY(START_X)+R+3.5, 0);
+  vel.set(cosA*1.5, -sinA*1.5, 0);
+  state = STATE_BOUNCE;
+  bounces = 0;
+  arcT = 0;
+}
+resetBall();
+
+const camPos  = new THREE.Vector3(ball.position.x-4, ball.position.y+3, 12);
+const camLook = new THREE.Vector3().copy(ball.position);
+camera.position.copy(camPos);
+camera.lookAt(camLook);
+
+const hud = document.getElementById('hud');
+let lastTs = null;
+
+function tick(ts) {
+  requestAnimationFrame(tick);
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min((ts-lastTs)/1000, 0.04);
+  lastTs = ts;
+
+  if (state === STATE_BOUNCE) {
+    vel.addScaledVector(GRAV, dt);
+    const next = ball.position.clone().addScaledVector(vel, dt);
+    const d = signedDist(next);
+    if (d < R) {
+      const vn = vel.dot(planeN);
+      if (vn < 0) {
+        tmp.copy(planeN).multiplyScalar(-vn*(1+RESTITUTION));
+        vel.add(tmp);
+        bounces++;
+      }
+      const corr = R - signedDist(ball.position);
+      if (corr > 0) ball.position.addScaledVector(planeN, corr+0.001);
+    }
+    ball.position.addScaledVector(vel, dt);
+
+    if (ball.position.x > 52) {
+      arcStart.copy(ball.position);
+      arcEnd.set(START_X, surfaceY(START_X)+R+3.5, 0);
+      arcPeak.set(
+        (arcStart.x + arcEnd.x)/2,
+        Math.max(arcStart.y, arcEnd.y) + 22,
+        0
+      );
+      arcT = 0;
+      state = STATE_ARC;
+    }
+  } else {
+    arcT += dt / ARC_DUR;
+    if (arcT >= 1.0) { resetBall(); return; }
+    const t = arcT, mt = 1-t;
+    ball.position.set(
+      mt*mt*arcStart.x + 2*mt*t*arcPeak.x + t*t*arcEnd.x,
+      mt*mt*arcStart.y + 2*mt*t*arcPeak.y + t*t*arcEnd.y,
+      0
+    );
+  }
+
+  if (state === STATE_ARC) {
+    const mid = new THREE.Vector3((arcStart.x+arcEnd.x)/2, (arcStart.y+arcEnd.y)/2+10, 0);
+    camPos.lerp(new THREE.Vector3(mid.x, mid.y, 38), 0.03);
+    camLook.lerp(mid, 0.04);
+  } else {
+    camPos.lerp(new THREE.Vector3(ball.position.x-4, ball.position.y+3, 12), 0.06);
+    camLook.lerp(ball.position, 0.1);
+  }
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+
+  hud.textContent = state===STATE_BOUNCE
+    ? `відскоки: ${bounces}   v = ${vel.length().toFixed(2)} м/с`
+    : `повернення... ${(arcT*100).toFixed(0)}%`;
+
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(tick);
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

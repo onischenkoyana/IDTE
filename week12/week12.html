@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="uk">
+
+<head>
+  <meta charset="utf-8">
+  <title>Тиждень 12</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  
+  <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: transparent !important;
+    }
+
+    #hardware-stream {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: -2; 
+    }
+
+    #activation-screen {
+      position: fixed;
+      inset: 0;
+      background: #111827;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+
+    #start-btn {
+      padding: 15px 35px;
+      background: #0284c7;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      font-family: sans-serif;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);
+    }
+
+    #start-btn:hover {
+      background: #0369a1;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="activation-screen">
+    <button id="start-btn">Активувати камеру та простір</button>
+  </div>
+
+  <video id="hardware-stream" autoplay playsinline muted></video>
+
+  <a-scene embedded 
+           vr-mode-ui="enabled: false;" 
+           device-orientation-permission-ui="enabled: true;" 
+           renderer="alpha: true; clearColor: #000000; colorManagement: true;"
+           style="background: transparent !important; position: absolute; top: 0; left: 0; z-index: 1;">
+
+    <a-entity camera look-controls position="0 0 0"></a-entity>
+
+    <a-entity light="type: ambient; color: #FFF; intensity: 1.5;"></a-entity>
+    <a-entity light="type: directional; color: #FFF; intensity: 0.8;" position="-1 2 1"></a-entity>
+
+    <a-entity node-id="spatial-node-1" gltf-model="#mesh-resource-1" position="-4 -0.5 -3" scale="0.003 0.003 0.003"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 8000; easing: linear">
+    </a-entity>
+
+    <a-entity node-id="spatial-node-2" gltf-model="#mesh-resource-2" position="4 -0.5 -3" scale="0.1 0.1 0.1"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+    </a-entity>
+
+    <a-assets>
+      <a-asset-item id="mesh-resource-1" src="./ramona_steam_boat.glb"></a-asset-item>
+      <a-asset-item id="mesh-resource-2" src="./hat.gltf"></a-asset-item>
+    </a-assets>
+
+  </a-scene>
+
+  <script>
+    const startButton = document.getElementById('start-btn');
+    const activationScreen = document.getElementById('activation-screen');
+    const videoElement = document.getElementById('hardware-stream');
+
+    startButton.addEventListener('click', async () => {
+      activationScreen.style.display = 'none';
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false
+        });
+        videoElement.srcObject = stream;
+        await videoElement.play(); 
+      } catch (err) {
+        console.error("Помилка доступу до камери: ", err);
+        alert("Потрібно надати доступ до камери для роботи AR.");
+      }
+    });
+  </script>
+
+</body>
+
+</html>

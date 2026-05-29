@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Тиждень 8 Three.js, MindAR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#000; }
+
+  video {
+    position:fixed !important;
+    top:0 !important; left:0 !important;
+    width:100% !important; height:100% !important;
+    object-fit:cover !important;
+    z-index:0 !important;
+  }
+  canvas {
+    position:fixed !important;
+    top:0 !important; left:0 !important;
+    width:100% !important; height:100% !important;
+    z-index:1 !important;
+    background:transparent !important;
+  }
+
+  #hud {
+    position:fixed; top:14px; left:14px; z-index:999;
+    font:13px/1.6 monospace; color:#fff;
+    background:rgba(0,0,0,0.55); padding:8px 14px;
+    border-radius:8px; pointer-events:none;
+  }
+  #instructions {
+    position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:999;
+    font:13px/1.5 monospace; color:#fff; text-align:center;
+    background:rgba(0,0,0,0.55); padding:8px 16px; border-radius:8px;
+    pointer-events:none;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="hud">відскоки: 0 | v = 0.00 м/с</div>
+<div id="instructions">Наведіть камеру на маркер</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { MindARThree } from 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js';
+
+(async function () {
+  const mindarThree = new MindARThree({
+    container: document.body,
+    imageTargetSrc: 'patternnba.mind',
+    uiLoading: 'no',
+    uiError: 'no',
+    uiScanning: 'no',
+  });
+
+  const { renderer, scene, camera } = mindarThree;
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setClearColor(0x000000, 0);
+  renderer.domElement.style.cssText =
+    'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:1!important;background:transparent!important;';
+
+  window.addEventListener('resize', () => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const anchor = mindarThree.addAnchor(0);
+  const root = anchor.group;
+
+  const SCALE = 10;
+  const ANGLE = 22 * Math.PI / 180;
+  const planeN = new THREE.Vector3(Math.sin(ANGLE), Math.cos(ANGLE), 0);
+  const planeC = 0;
+  const surfaceY = x => (planeC - planeN.x * x) / planeN.y;
+  const signedDist = p => planeN.dot(p) - planeC;
+
+  root.add(new THREE.AmbientLight(0x445566, 1.2));
+  const sun = new THREE.DirectionalLight(0xffeedd, 2.0);
+  sun.position.set(1, 2.5, 0.8);
+  root.add(sun);
+  const fill = new THREE.DirectionalLight(0x4466aa, 0.4);
+  fill.position.set(-0.8, 0.8, -0.6);
+  root.add(fill);
+
+  const COLS = 61, ROWS = 11;
+  const X0 = -20/SCALE, X1 = 60/SCALE, Z0 = -5/SCALE, Z1 = 5/SCALE;
+
+  (function buildSlope() {
+    const verts=[], uvs=[], idx=[];
+    for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+      const x=X0+(X1-X0)*c/(COLS-1), z=Z0+(Z1-Z0)*r/(ROWS-1);
+      verts.push(x, surfaceY(x), z);
+      uvs.push(c/(COLS-1), r/(ROWS-1));
+    }
+    for (let r=0; r<ROWS-1; r++) for (let c=0; c<COLS-1; c++) {
+      const a=r*COLS+c, b=a+1, d=a+COLS, e=d+1;
+      idx.push(a,d,b, b,d,e);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs,2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    root.add(new THREE.Mesh(geo,
+      new THREE.MeshStandardMaterial({color:0x2d4a70, roughness:0.85, metalness:0.05})));
+  })();
+
+  (function buildGrid() {
+    const pts=[];
+    for (let r=0; r<ROWS; r++) {
+      const z=Z0+(Z1-Z0)*r/(ROWS-1);
+      for (let c=0; c<COLS-1; c++) {
+        const x0=X0+(X1-X0)*c/(COLS-1), x1=X0+(X1-X0)*(c+1)/(COLS-1);
+        pts.push(x0, surfaceY(x0)+0.002, z, x1, surfaceY(x1)+0.002, z);
+      }
+    }
+    for (let c=0; c<COLS; c++) {
+      const x=X0+(X1-X0)*c/(COLS-1), y=surfaceY(x)+0.002;
+      for (let r=0; r<ROWS-1; r++) {
+        const z0=Z0+(Z1-Z0)*r/(ROWS-1), z1=Z0+(Z1-Z0)*(r+1)/(ROWS-1);
+        pts.push(x,y,z0, x,y,z1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+    root.add(new THREE.LineSegments(geo,
+      new THREE.LineBasicMaterial({color:0x1a3a5a, transparent:true, opacity:0.8})));
+  })();
+
+  const R = 0.5/SCALE;
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(R, 32, 24),
+    new THREE.MeshStandardMaterial({color:0xff3322, roughness:0.4, metalness:0.05})
+  );
+  root.add(ball);
+
+  const GRAV = new THREE.Vector3(0, -9.8/(SCALE*SCALE), 0);
+  const RESTITUTION = 0.75;
+  const vel = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  const arcStart = new THREE.Vector3();
+  const arcEnd   = new THREE.Vector3();
+  const arcPeak  = new THREE.Vector3();
+  const START_X  = -16/SCALE;
+  const END_X    = 52/SCALE;
+  const ARC_DUR  = 2.8;
+
+  let state = 0, bounces = 0, arcT = 0;
+
+  function resetBall() {
+    ball.position.set(START_X, surfaceY(START_X) + R + 3.5/SCALE, 0);
+    vel.set(Math.cos(ANGLE)*1.5/SCALE, -Math.sin(ANGLE)*1.5/SCALE, 0);
+    state = 0; bounces = 0; arcT = 0;
+  }
+  resetBall();
+
+  const hud = document.getElementById('hud');
+  const instructions = document.getElementById('instructions');
+
+  anchor.onTargetFound = () => { instructions.textContent = 'Маркер знайдено'; };
+  anchor.onTargetLost  = () => { instructions.textContent = 'Наведіть камеру на маркер'; };
+
+  await mindarThree.start();
+
+  // після старту фіксуємо стилі відео яке MindAR додає в DOM
+  document.querySelectorAll('video').forEach(v => {
+    v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:0!important;';
+  });
+
+  let lastTs = null;
+
+  renderer.setAnimationLoop((time) => {
+    if (lastTs === null) { lastTs = time; }
+    const dt = Math.min((time - lastTs) / 1000, 0.04);
+    lastTs = time;
+
+    if (state === 0) {
+      vel.addScaledVector(GRAV, dt);
+      const next = ball.position.clone().addScaledVector(vel, dt);
+      if (signedDist(next) < R) {
+        const vn = vel.dot(planeN);
+        if (vn < 0) {
+          tmp.copy(planeN).multiplyScalar(-vn*(1+RESTITUTION));
+          vel.add(tmp);
+          bounces++;
+        }
+        const corr = R - signedDist(ball.position);
+        if (corr > 0) ball.position.addScaledVector(planeN, corr + 0.0001);
+      }
+      ball.position.addScaledVector(vel, dt);
+
+      if (ball.position.x > END_X) {
+        arcStart.copy(ball.position);
+        arcEnd.set(START_X, surfaceY(START_X)+R+3.5/SCALE, 0);
+        arcPeak.set(
+          (arcStart.x+arcEnd.x)/2,
+          Math.max(arcStart.y, arcEnd.y) + 22/SCALE,
+          0
+        );
+        arcT = 0; state = 1;
+      }
+
+      hud.textContent = `відскоки: ${bounces}   v = ${vel.length().toFixed(3)} од/с`;
+    } else {
+      arcT += dt / ARC_DUR;
+      if (arcT >= 1.0) { resetBall(); }
+      else {
+        const t = arcT, mt = 1-t;
+        ball.position.set(
+          mt*mt*arcStart.x + 2*mt*t*arcPeak.x + t*t*arcEnd.x,
+          mt*mt*arcStart.y + 2*mt*t*arcPeak.y + t*t*arcEnd.y,
+          0
+        );
+      }
+      hud.textContent = `повернення... ${(arcT*100).toFixed(0)}%`;
+    }
+
+    renderer.render(scene, camera);
+  });
+})();
+</script>
+</body>
+</html>

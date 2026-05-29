@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тиждень 10</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/handpose"></script>
+</head>
+<body>
+
+    <div id="status-msg">Завантаження нейромережі...</div>
+
+    <div id="app-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="visualizer"></canvas>
+    </div>
+
+    <div id="output-panel">
+        <div>
+            <p class="section-title">Довжина пальців</p>
+            <ul class="data-list">
+                <li>Великий: <span class="val" id="len-thumb">-</span></li>
+                <li>Вказівний: <span class="val" id="len-index">-</span></li>
+                <li>Середній: <span class="val" id="len-middle">-</span></li>
+                <li>Підмізинний: <span class="val" id="len-ring">-</span></li>
+                <li>Мізинець: <span class="val" id="len-pinky">-</span></li>
+            </ul>
+        </div>
+        <div>
+            <p class="section-title">Кути між пальцями</p>
+            <ul class="data-list">
+                <li>Великий - Вказівний: <span class="val" id="ang-thumb-index">-</span></li>
+                <li>Вказівний - Середній: <span class="val" id="ang-index-middle">-</span></li>
+                <li>Середній - Підмізинний: <span class="val" id="ang-middle-ring">-</span></li>
+                <li>Підмізинний - Мізинець: <span class="val" id="ang-ring-pinky">-</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <script src="main.js" type="module"></script>
+</body>
+</html>

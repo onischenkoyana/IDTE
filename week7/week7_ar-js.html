@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Тиждень 7</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { overflow:hidden; background:#000; }
+  #hud {
+    position:fixed; top:14px; left:14px; z-index:999;
+    font:13px/1.6 monospace; color:#fff;
+    background:rgba(0,0,0,0.55); padding:8px 14px;
+    border-radius:8px; pointer-events:none;
+  }
+  #instructions {
+    position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:999;
+    font:13px/1.5 monospace; color:#fff; text-align:center;
+    background:rgba(0,0,0,0.55); padding:8px 16px; border-radius:8px;
+    pointer-events:none;
+  }
+</style>
+<script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+<script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+</head>
+<body>
+
+<div id="hud">відскоки: 0 | v = 0.00 м/с</div>
+<div id="instructions">Наведіть камеру на маркер</div>
+
+<a-scene
+  embedded
+  arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono;"
+  renderer="logarithmicDepthBuffer: true; antialias: true;"
+  vr-mode-ui="enabled: false"
+>
+  <a-marker type="pattern" url="patternnba.patt" id="main-marker">
+    <a-entity id="scene-root"></a-entity>
+  </a-marker>
+
+  <a-entity camera></a-entity>
+</a-scene>
+
+<script>
+AFRAME.registerComponent('ball-physics', {
+  init: function () {
+    const root = this.el.object3D;
+    const THREE = AFRAME.THREE;
+    const SCALE = 10;
+
+    root.add(new THREE.AmbientLight(0x445566, 1.2));
+    const sun = new THREE.DirectionalLight(0xffeedd, 2.0);
+    sun.position.set(1, 2.5, 0.8);
+    root.add(sun);
+    const fill = new THREE.DirectionalLight(0x4466aa, 0.4);
+    fill.position.set(-0.8, 0.8, -0.6);
+    root.add(fill);
+
+    const ANGLE = 22 * Math.PI / 180;
+    const cosA = Math.cos(ANGLE), sinA = Math.sin(ANGLE);
+    this.planeN = new THREE.Vector3(sinA, cosA, 0);
+    this.planeC = 0;
+
+    const self = this;
+    this.surfaceY  = x => (self.planeC - self.planeN.x * x) / self.planeN.y;
+    this.signedDist = p => self.planeN.dot(p) - self.planeC;
+
+    const COLS = 61, ROWS = 11;
+    const X0 = -20/SCALE, X1 = 60/SCALE, Z0 = -5/SCALE, Z1 = 5/SCALE;
+    const surfaceY = this.surfaceY;
+
+    (function buildSlope() {
+      const verts=[], uvs=[], idx=[];
+      for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+        const x=X0+(X1-X0)*c/(COLS-1), z=Z0+(Z1-Z0)*r/(ROWS-1);
+        verts.push(x, surfaceY(x), z);
+        uvs.push(c/(COLS-1), r/(ROWS-1));
+      }
+      for (let r=0; r<ROWS-1; r++) for (let c=0; c<COLS-1; c++) {
+        const a=r*COLS+c, b=a+1, d=a+COLS, e=d+1;
+        idx.push(a,d,b, b,d,e);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs,2));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      root.add(new THREE.Mesh(geo,
+        new THREE.MeshStandardMaterial({color:0x2d4a70, roughness:0.85, metalness:0.05})));
+    })();
+
+    (function buildGrid() {
+      const pts=[];
+      for (let r=0; r<ROWS; r++) {
+        const z=Z0+(Z1-Z0)*r/(ROWS-1);
+        for (let c=0; c<COLS-1; c++) {
+          const x0=X0+(X1-X0)*c/(COLS-1), x1=X0+(X1-X0)*(c+1)/(COLS-1);
+          pts.push(x0, surfaceY(x0)+0.002, z, x1, surfaceY(x1)+0.002, z);
+        }
+      }
+      for (let c=0; c<COLS; c++) {
+        const x=X0+(X1-X0)*c/(COLS-1), y=surfaceY(x)+0.002;
+        for (let r=0; r<ROWS-1; r++) {
+          const z0=Z0+(Z1-Z0)*r/(ROWS-1), z1=Z0+(Z1-Z0)*(r+1)/(ROWS-1);
+          pts.push(x,y,z0, x,y,z1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+      root.add(new THREE.LineSegments(geo,
+        new THREE.LineBasicMaterial({color:0x1a3a5a, transparent:true, opacity:0.8})));
+    })();
+
+    const R = 0.5/SCALE;
+    this.R = R;
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(R, 32, 24),
+      new THREE.MeshStandardMaterial({color:0xff3322, roughness:0.4, metalness:0.05})
+    );
+    root.add(ball);
+    this.ball = ball;
+
+    this.GRAV = new THREE.Vector3(0, -9.8/(SCALE*SCALE), 0);
+    this.RESTITUTION = 0.75;
+    this.vel = new THREE.Vector3();
+    this.tmp = new THREE.Vector3();
+    this.state = 0;
+    this.bounces = 0;
+    this.arcT = 0;
+    this.ARC_DUR = 2.8;
+    this.arcStart = new THREE.Vector3();
+    this.arcEnd   = new THREE.Vector3();
+    this.arcPeak  = new THREE.Vector3();
+    this.START_X  = -16/SCALE;
+    this.END_X    = 52/SCALE;
+    this.SCALE    = SCALE;
+
+    this.resetBall();
+    this.lastTs = null;
+  },
+
+  resetBall: function () {
+    const sx = this.START_X;
+    const cosA = Math.cos(22*Math.PI/180), sinA = Math.sin(22*Math.PI/180);
+    this.ball.position.set(sx, this.surfaceY(sx) + this.R + 3.5/this.SCALE, 0);
+    this.vel.set(cosA*1.5/this.SCALE, -sinA*1.5/this.SCALE, 0);
+    this.state = 0;
+    this.bounces = 0;
+    this.arcT = 0;
+  },
+
+  tick: function (time) {
+    if (!this.lastTs) { this.lastTs = time; return; }
+    const dt = Math.min((time - this.lastTs)/1000, 0.04);
+    this.lastTs = time;
+
+    const { ball, vel, tmp, planeN, GRAV, RESTITUTION, R,
+            arcStart, arcEnd, arcPeak } = this;
+    const signedDist = this.signedDist;
+    const surfaceY   = this.surfaceY;
+
+    if (this.state === 0) {
+      vel.addScaledVector(GRAV, dt);
+      const next = ball.position.clone().addScaledVector(vel, dt);
+      const d = signedDist(next);
+      if (d < R) {
+        const vn = vel.dot(planeN);
+        if (vn < 0) {
+          tmp.copy(planeN).multiplyScalar(-vn*(1+RESTITUTION));
+          vel.add(tmp);
+          this.bounces++;
+        }
+        const corr = R - signedDist(ball.position);
+        if (corr > 0) ball.position.addScaledVector(planeN, corr + 0.0001);
+      }
+      ball.position.addScaledVector(vel, dt);
+
+      if (ball.position.x > this.END_X) {
+        arcStart.copy(ball.position);
+        arcEnd.set(this.START_X, surfaceY(this.START_X)+R+3.5/this.SCALE, 0);
+        arcPeak.set(
+          (arcStart.x+arcEnd.x)/2,
+          Math.max(arcStart.y, arcEnd.y) + 22/this.SCALE,
+          0
+        );
+        this.arcT = 0;
+        this.state = 1;
+      }
+    } else {
+      this.arcT += dt / this.ARC_DUR;
+      if (this.arcT >= 1.0) { this.resetBall(); return; }
+      const t = this.arcT, mt = 1-t;
+      ball.position.set(
+        mt*mt*arcStart.x + 2*mt*t*arcPeak.x + t*t*arcEnd.x,
+        mt*mt*arcStart.y + 2*mt*t*arcPeak.y + t*t*arcEnd.y,
+        0
+      );
+    }
+
+    const hud = document.getElementById('hud');
+    hud.textContent = this.state === 0
+      ? `відскоки: ${this.bounces}   v = ${vel.length().toFixed(3)} од/с`
+      : `повернення... ${(this.arcT*100).toFixed(0)}%`;
+  }
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+  document.getElementById('scene-root').setAttribute('ball-physics', '');
+});
+</script>
+</body>
+</html>

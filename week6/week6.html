@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Тиждень 6</title>
+    <style>
+        #stats {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            z-index: 1000;
+            background-color: rgba(30, 34, 42, 0.85); 
+            color: #e2e8f0; 
+            border: 1px solid #4a5568; 
+            border-radius: 6px;
+            padding: 15px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Monaco, monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            pointer-events: none;
+            min-width: 220px;
+        }
+        #stats b {
+            color: #ffffff;
+            font-weight: 600;
+        }
+        #stats hr {
+            border: 0;
+            border-top: 1px solid #4a5568;
+            margin: 10px 0;
+        }
+        #stats span {
+            color: #cbd5e1 !important;
+        }
+    </style>
+    <script src="../aframe/aframe.min.js"></script>
+    <script src="../AR.js-master/aframe/build/aframe-ar.js"></script>
+    <script src="main.js"></script>
+</head>
+<body style="margin : 0px; overflow: hidden;">
+    <div id="stats"><b>Геометричний аналізатор</b><br>Очікування маркерів (A, B, C, D)...</div>
+    <a-scene embedded vr-mode-ui="enabled: false;"
+             renderer="antialias: true; logarithmicDepthBuffer: true; colorManagement: true;"
+             arjs="debugUIEnabled: false; detectionMode: mono_and_matrix;">
+        
+        <a-marker type="pattern" url="../assets/multi-abcdef/patt.a" id="A" marker-node>
+            <a-sphere radius="0.05" color="red"></a-sphere>
+            <a-text value="A" align="center" position="0 0.1 0" scale="0.5 0.5 0.5"></a-text>
+        </a-marker>
+        
+        <a-marker type="pattern" url="../assets/multi-abcdef/patt.b" id="B" marker-node>
+            <a-sphere radius="0.05" color="green"></a-sphere>
+            <a-text value="B" align="center" position="0 0.1 0" scale="0.5 0.5 0.5"></a-text>
+        </a-marker>
+        
+        <a-marker type="pattern" url="../assets/multi-abcdef/patt.c" id="C" marker-node>
+            <a-sphere radius="0.05" color="blue"></a-sphere>
+            <a-text value="C" align="center" position="0 0.1 0" scale="0.5 0.5 0.5"></a-text>
+        </a-marker>
+
+        <a-marker type="pattern" url="../assets/multi-abcdef/patt.d" id="D" marker-node>
+            <a-sphere radius="0.05" color="yellow"></a-sphere>
+            <a-text value="D" align="center" position="0 0.1 0" scale="0.5 0.5 0.5"></a-text>
+        </a-marker>
+        
+        <a-entity camera></a-entity>
+        
+        <a-entity polygon-solver></a-entity>
+        
+    </a-scene>
+</body>
+</html>

@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Тиждень 7 WebXR AR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#000; }
+
+  #overlay {
+    position:fixed; inset:0; z-index:999;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.75);
+    font-family:monospace; color:#fff; text-align:center; padding:24px;
+  }
+  #overlay h2 { font-size:20px; margin-bottom:12px; }
+  #overlay p  { font-size:13px; opacity:0.8; margin-bottom:24px; }
+  #btn-start {
+    padding:14px 32px; font-size:16px; font-family:monospace;
+    background:#ff3322; color:#fff; border:none; border-radius:10px;
+    cursor:pointer;
+  }
+  #btn-start:disabled { opacity:0.4; cursor:not-allowed; }
+
+  #hud {
+    position:fixed; top:14px; left:14px; z-index:10;
+    font:13px/1.6 monospace; color:#fff;
+    background:rgba(0,0,0,0.55); padding:8px 14px;
+    border-radius:8px; pointer-events:none;
+    display:none;
+  }
+  #instructions {
+    position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:10;
+    font:13px/1.5 monospace; color:#fff; text-align:center;
+    background:rgba(0,0,0,0.55); padding:8px 16px; border-radius:8px;
+    pointer-events:none; display:none;
+  }
+  #reticle-hint {
+    position:fixed; bottom:80px; left:50%; transform:translateX(-50%); z-index:10;
+    font:13px/1.5 monospace; color:#ff3; text-align:center;
+    background:rgba(0,0,0,0.55); padding:8px 16px; border-radius:8px;
+    pointer-events:none; display:none;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="overlay">
+  <h2>AR: Кулька на похилій площині</h2>
+  <p>Для роботи потрібен браузер з підтримкою WebXR AR<br>(Chrome на Android)</p>
+  <button id="btn-start">Запустити AR</button>
+</div>
+
+<div id="hud">відскоки: 0 | v = 0.00 м/с</div>
+<div id="instructions">Наведіть на поверхню і торкніться екрану</div>
+<div id="reticle-hint">Шукаю поверхню…</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const hud          = document.getElementById('hud');
+const instructions = document.getElementById('instructions');
+const reticleHint  = document.getElementById('reticle-hint');
+const overlay      = document.getElementById('overlay');
+const btnStart     = document.getElementById('btn-start');
+
+if (!navigator.xr) {
+  btnStart.textContent = 'WebXR не підтримується';
+  btnStart.disabled = true;
+} else {
+  navigator.xr.isSessionSupported('immersive-ar').then(supported => {
+    if (!supported) {
+      btnStart.textContent = 'immersive-ar не підтримується';
+      btnStart.disabled = true;
+    }
+  });
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 100);
+
+scene.add(new THREE.AmbientLight(0x445566, 1.2));
+const sun = new THREE.DirectionalLight(0xffeedd, 2.0);
+sun.position.set(1, 2.5, 0.8);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x4466aa, 0.4);
+fill.position.set(-0.8, 0.8, -0.6);
+scene.add(fill);
+
+const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.03, 0.04, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+);
+reticle.visible = false;
+reticle.matrixAutoUpdate = false;
+scene.add(reticle);
+
+const sceneRoot = new THREE.Group();
+sceneRoot.visible = false;
+scene.add(sceneRoot);
+
+const SCALE = 10;
+const ANGLE = 22 * Math.PI / 180;
+const planeN = new THREE.Vector3(Math.sin(ANGLE), Math.cos(ANGLE), 0);
+const planeC = 0;
+const surfaceY = x => (planeC - planeN.x * x) / planeN.y;
+const signedDist = p => planeN.dot(p) - planeC;
+
+const COLS = 61, ROWS = 11;
+const X0 = -20/SCALE, X1 = 60/SCALE, Z0 = -5/SCALE, Z1 = 5/SCALE;
+
+(function buildSlope() {
+  const verts=[], uvs=[], idx=[];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const x=X0+(X1-X0)*c/(COLS-1), z=Z0+(Z1-Z0)*r/(ROWS-1);
+    verts.push(x, surfaceY(x), z);
+    uvs.push(c/(COLS-1), r/(ROWS-1));
+  }
+  for (let r=0; r<ROWS-1; r++) for (let c=0; c<COLS-1; c++) {
+    const a=r*COLS+c, b=a+1, d=a+COLS, e=d+1;
+    idx.push(a,d,b, b,d,e);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs,2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  sceneRoot.add(new THREE.Mesh(geo,
+    new THREE.MeshStandardMaterial({color:0x2d4a70, roughness:0.85, metalness:0.05})));
+})();
+
+(function buildGrid() {
+  const pts=[];
+  for (let r=0; r<ROWS; r++) {
+    const z=Z0+(Z1-Z0)*r/(ROWS-1);
+    for (let c=0; c<COLS-1; c++) {
+      const x0=X0+(X1-X0)*c/(COLS-1), x1=X0+(X1-X0)*(c+1)/(COLS-1);
+      pts.push(x0, surfaceY(x0)+0.002, z, x1, surfaceY(x1)+0.002, z);
+    }
+  }
+  for (let c=0; c<COLS; c++) {
+    const x=X0+(X1-X0)*c/(COLS-1), y=surfaceY(x)+0.002;
+    for (let r=0; r<ROWS-1; r++) {
+      const z0=Z0+(Z1-Z0)*r/(ROWS-1), z1=Z0+(Z1-Z0)*(r+1)/(ROWS-1);
+      pts.push(x,y,z0, x,y,z1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+  sceneRoot.add(new THREE.LineSegments(geo,
+    new THREE.LineBasicMaterial({color:0x1a3a5a, transparent:true, opacity:0.8})));
+})();
+
+const R = 0.5/SCALE;
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(R, 32, 24),
+  new THREE.MeshStandardMaterial({color:0xff3322, roughness:0.4, metalness:0.05})
+);
+sceneRoot.add(ball);
+
+const GRAV = new THREE.Vector3(0, -9.8/(SCALE*SCALE), 0);
+const RESTITUTION = 0.75;
+const vel = new THREE.Vector3();
+const tmp = new THREE.Vector3();
+const arcStart = new THREE.Vector3();
+const arcEnd   = new THREE.Vector3();
+const arcPeak  = new THREE.Vector3();
+const START_X  = -16/SCALE;
+const END_X    = 52/SCALE;
+const ARC_DUR  = 2.8;
+
+let state = 0, bounces = 0, arcT = 0;
+
+function resetBall() {
+  ball.position.set(START_X, surfaceY(START_X) + R + 3.5/SCALE, 0);
+  vel.set(Math.cos(ANGLE)*1.5/SCALE, -Math.sin(ANGLE)*1.5/SCALE, 0);
+  state = 0; bounces = 0; arcT = 0;
+}
+resetBall();
+
+let xrSession = null;
+let hitTestSource = null;
+let hitTestSourceRequested = false;
+let placed = false;
+let lastTs = null;
+
+btnStart.addEventListener('click', async () => {
+  const session = await navigator.xr.requestSession('immersive-ar', {
+    requiredFeatures: ['hit-test'],
+    optionalFeatures: ['dom-overlay'],
+    domOverlay: { root: document.body },
+  });
+
+  xrSession = session;
+  overlay.style.display = 'none';
+  hud.style.display = 'block';
+  instructions.style.display = 'block';
+  reticleHint.style.display = 'block';
+
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+
+  session.addEventListener('end', () => {
+    xrSession = null;
+    hitTestSource = null;
+    hitTestSourceRequested = false;
+    placed = false;
+    overlay.style.display = 'flex';
+    hud.style.display = 'none';
+    instructions.style.display = 'none';
+    reticleHint.style.display = 'none';
+    reticle.visible = false;
+    sceneRoot.visible = false;
+    lastTs = null;
+    resetBall();
+  });
+
+  renderer.setAnimationLoop((time, frame) => {
+    if (!frame) return;
+
+    if (!hitTestSourceRequested) {
+      session.requestReferenceSpace('viewer').then(refSpace => {
+        session.requestHitTestSource({ space: refSpace }).then(src => {
+          hitTestSource = src;
+        });
+      });
+      hitTestSourceRequested = true;
+    }
+
+    if (hitTestSource) {
+      const results = frame.getHitTestResults(hitTestSource);
+      if (results.length > 0) {
+        const ref = renderer.xr.getReferenceSpace();
+        const pose = results[0].getPose(ref);
+        reticle.visible = true;
+        reticle.matrix.fromArray(pose.transform.matrix);
+        reticleHint.textContent = 'Торкніться екрану щоб розмістити';
+      } else {
+        reticle.visible = false;
+        reticleHint.textContent = 'Шукаю поверхню…';
+      }
+    }
+
+    if (placed) {
+      if (lastTs === null) { lastTs = time; }
+      const dt = Math.min((time - lastTs) / 1000, 0.04);
+      lastTs = time;
+
+      if (state === 0) {
+        vel.addScaledVector(GRAV, dt);
+        const next = ball.position.clone().addScaledVector(vel, dt);
+        if (signedDist(next) < R) {
+          const vn = vel.dot(planeN);
+          if (vn < 0) {
+            tmp.copy(planeN).multiplyScalar(-vn*(1+RESTITUTION));
+            vel.add(tmp);
+            bounces++;
+          }
+          const corr = R - signedDist(ball.position);
+          if (corr > 0) ball.position.addScaledVector(planeN, corr + 0.0001);
+        }
+        ball.position.addScaledVector(vel, dt);
+
+        if (ball.position.x > END_X) {
+          arcStart.copy(ball.position);
+          arcEnd.set(START_X, surfaceY(START_X)+R+3.5/SCALE, 0);
+          arcPeak.set(
+            (arcStart.x+arcEnd.x)/2,
+            Math.max(arcStart.y, arcEnd.y) + 22/SCALE,
+            0
+          );
+          arcT = 0; state = 1;
+        }
+
+        hud.textContent = `відскоки: ${bounces}   v = ${vel.length().toFixed(3)} од/с`;
+      } else {
+        arcT += dt / ARC_DUR;
+        if (arcT >= 1.0) { resetBall(); }
+        else {
+          const t = arcT, mt = 1-t;
+          ball.position.set(
+            mt*mt*arcStart.x + 2*mt*t*arcPeak.x + t*t*arcEnd.x,
+            mt*mt*arcStart.y + 2*mt*t*arcPeak.y + t*t*arcEnd.y,
+            0
+          );
+        }
+        hud.textContent = `повернення... ${(arcT*100).toFixed(0)}%`;
+      }
+    } else {
+      lastTs = null;
+    }
+
+    renderer.render(scene, camera);
+  });
+});
+
+window.addEventListener('click', () => {
+  if (!xrSession || placed) return;
+  if (!reticle.visible) return;
+
+  sceneRoot.position.setFromMatrixPosition(reticle.matrix);
+  sceneRoot.quaternion.setFromRotationMatrix(reticle.matrix);
+  sceneRoot.visible = true;
+  placed = true;
+  reticle.visible = false;
+  reticleHint.style.display = 'none';
+  instructions.textContent = 'відскоки: очікую старту…';
+  resetBall();
+});
+</script>
+</body>
+</html>
